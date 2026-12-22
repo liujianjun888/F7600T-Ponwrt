@@ -86,7 +86,7 @@ sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bis
 
 ```bash
 git clone -b f7600t-zx279131 https://github.com/liujianjun888/F7600T-Ponwrt.git
-cd immortalwrt-wen
+cd F7600T-Ponwrt
 
 ./scripts/feeds update -a
 ./scripts/feeds install -a
