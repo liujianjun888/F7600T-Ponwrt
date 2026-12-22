@@ -85,7 +85,7 @@ sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bis
 ### 2. 拉取源码
 
 ```bash
-git clone -b f7600t-zx279131 https://github.com/liujianjun888/immortalwrt-wen.git
+git clone -b f7600t-zx279131 https://github.com/liujianjun888/F7600T-Ponwrt.git
 cd immortalwrt-wen
 
 ./scripts/feeds update -a
@@ -134,7 +134,7 @@ make -j1 V=s
 
 ## Release
 
-编译完成的固件镜像与补丁版 U-Boot 均挂在本仓库的 [Releases](https://github.com/liujianjun888/immortalwrt-wen/releases) 页面。
+编译完成的固件镜像与补丁版 U-Boot 均挂在本仓库的 [Releases](https://github.com/liujianjun888/F7600T-Ponwrt/releases) 页面。
 
 ---
 
