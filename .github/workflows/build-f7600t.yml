@@ -47,10 +47,18 @@ jobs:
             'CONFIG_TARGET_zx279131=y' \
             'CONFIG_TARGET_zx279131_generic=y' \
             'CONFIG_TARGET_zx279131_generic_DEVICE_zte_f7600t=y' \
-            'CONFIG_TARGET_ROOTFS_INITRAMFS=y' > .config
+            'CONFIG_TARGET_ROOTFS_INITRAMFS=y' \
+            'CONFIG_PACKAGE_uboot-envtools=y' \
+            'CONFIG_PACKAGE_zte-iptv-msd=y' \
+            'CONFIG_PACKAGE_zte-iptv-omcproxy=y' \
+            'CONFIG_PACKAGE_luci-app-zte-iptv=y' \
+            'CONFIG_PACKAGE_zte-meshd=y' \
+            'CONFIG_PACKAGE_luci-app-zte-mesh=y' > .config
           make defconfig
           echo '--- selected ---'
           grep -E 'CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
+          echo '--- compat / packages ---'
+          grep -E '^CONFIG_COMPAT|^CONFIG_PACKAGE_(zte|luci-app-zte|uboot-envtools)' .config
 
       - name: Download sources
         run: make download -j8 || make download -j1 V=s
