@@ -64,7 +64,10 @@ jobs:
         run: make download -j8 || make download -j1 V=s
 
       - name: Build firmware
-        run: make -j$(nproc) || make -j1 V=s
+        run: |
+          # 内核 kconfig 遇到新增符号会交互提问，CI 无 stdin 会直接 Error 1；
+          # 用空行持续回车，让所有带默认值的新符号取默认值（已知无默认值的符号已在 config-6.18 写死）
+          yes '' | make -j$(nproc) || yes '' | make -j1 V=s
 
       - name: Collect artifacts
         run: |
