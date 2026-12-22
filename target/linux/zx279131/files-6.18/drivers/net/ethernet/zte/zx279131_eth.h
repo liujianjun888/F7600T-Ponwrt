@@ -307,6 +307,9 @@ struct zx_eth {
 	int phy_addr[ZX_NR_PORTS];
 	int phy_state[ZX_NR_PORTS];
 	u32 smac_cfg[ZX_NR_PORTS];
+	u8 phy_an_retry[ZX_NR_PORTS];
+	unsigned long phy_an_tstamp[ZX_NR_PORTS];
+	u8 phy_ms_heal[ZX_NR_PORTS];
 
 	spinlock_t tx_lock;
 	spinlock_t bmu_lock;

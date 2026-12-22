@@ -13,6 +13,7 @@
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
+#include <linux/kstrtox.h>
 #include <linux/module.h>
 #include <linux/netdevice.h>
 #include <linux/of.h>
@@ -286,6 +287,183 @@ static void zx_hw_reset_and_clks(struct zx_eth *eth)
 	}
 }
 
+/* ---------- GEPHY RGMII delay override ---------- */
+/*
+ * 这颗内置 GEPHY 的 RGMII 延迟写在 MDIO 私有寄存器 0x11，取值由 efuse
+ * 0x14f0d21c 的 bit24-25 决定（1/2 -> 0x1c，其余 -> 0x18）。实测部分板子
+ * 上 1000M 协商裕量卡在临界：重启或对端重协商后常掉到 100M，插拔几次才
+ * 能回到千兆。给一个运行期旋钮，不重编内核就能对比两档：
+ *
+ *   cat /sys/module/zx279131_eth/parameters/phy_delay      # 看当前覆盖值
+ *   echo 0x1c > /sys/module/zx279131_eth/parameters/phy_delay
+ *   echo 0x18 > /sys/module/zx279131_eth/parameters/phy_delay
+ *   echo 0    > /sys/module/zx279131_eth/parameters/phy_delay   # 恢复按 efuse
+ *
+ * 每次写入都会立刻重写 0x11 并重启自协商，不需要 down/up 网口。
+ */
+static uint phy_delay;
+static uint phy_delay_auto = 0x18;
+static struct zx_eth *zx_eth_cur;
+
+static uint phy_reg10, phy_reg18, phy_anar;
+static uint phy_port = 0xff;
+
+static void zx_phy_delay_apply(void)
+{
+	u32 v = phy_delay ? phy_delay : phy_delay_auto;
+	int i;
+
+	if (!zx_eth_cur || !zx_eth_cur->mii)
+		return;
+
+	for (i = 0; i < ZX_NR_PORTS; i++) {
+		if (!(phy_port & BIT(i)))
+			continue;
+		if (phy_reg10)
+			zx_mdio_write(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], 0x10, phy_reg10);
+		zx_mdio_write(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], 0x11, v);
+		if (phy_reg18)
+			zx_mdio_write(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], 0x18, phy_reg18);
+		if (phy_anar)
+			zx_mdio_write(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], 0x04, phy_anar);
+		zx_mdio_write(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], MII_BMCR,
+			      BMCR_ANENABLE | BMCR_ANRESTART);
+	}
+	dev_info(zx_eth_cur->dev, "PHY 0x10=0x%04x 0x11=0x%02x 0x18=0x%04x 0x04=0x%04x, autoneg restarted\n",
+		 phy_reg10, v, phy_reg18, phy_anar);
+}
+
+static int zx_phy_delay_set(const char *val, const struct kernel_param *kp)
+{
+	int ret = kstrtouint(val, 0, &phy_delay);
+
+	if (ret)
+		return ret;
+	zx_phy_delay_apply();
+	return 0;
+}
+
+static const struct kernel_param_ops zx_phy_delay_ops = {
+	.set = zx_phy_delay_set,
+	.get = param_get_uint,
+};
+module_param_cb(phy_delay, &zx_phy_delay_ops, &phy_delay, 0644);
+MODULE_PARM_DESC(phy_delay, "PHY reg 0x11 (RGMII delay) override, 0 = follow efuse");
+
+static uint an_retry_max = 1;
+module_param(an_retry_max, uint, 0644);
+MODULE_PARM_DESC(an_retry_max, "max AN restarts when first link lands at 100M, 0=off");
+
+static uint ms_heal_max = 1;
+module_param(ms_heal_max, uint, 0644);
+MODULE_PARM_DESC(ms_heal_max, "max master/slave flips when 1000BASE-T ms_fault=1, 0=off");
+
+/* PHY reg 0x09 (1000BASE-T control) 位定义（实测确认）：
+ *   0x1000 = 启用手动主从（关掉自动协商主从）
+ *   0x0800 = 配置为 master（手册上写作 MS 位）
+ *   0x0400 = prefer master（仍允许协商）
+ *   0x0300 = 通告 1000BASE-T 全双工 + 半双工
+ * 常用值：0x1b00 强制 master / 0x1300 强制 slave / 0x0700 prefer master（默认）
+ */
+static uint phy_ms;
+
+static void zx_phy_ms_apply(void)
+{
+	int i;
+
+	if (!zx_eth_cur || !zx_eth_cur->mii || !phy_ms)
+		return;
+	for (i = 0; i < ZX_NR_PORTS; i++) {
+		/* 遵守 phy_port 掩码：默认 0xff 全写，
+		 * 设成 0x01 只动 lan1，避免改一个口把四个口的自协商全重启。
+		 */
+		if (!(phy_port & BIT(i)))
+			continue;
+		zx_mdio_write(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], 0x09, phy_ms);
+		zx_mdio_write(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], MII_BMCR,
+			      BMCR_ANENABLE | BMCR_ANRESTART);
+	}
+	dev_info(zx_eth_cur->dev, "PHY reg 0x09 = 0x%04x (phy_port=0x%02x), autoneg restarted\n",
+		 phy_ms, phy_port);
+}
+
+static int zx_phy_ms_set(const char *val, const struct kernel_param *kp)
+{
+	int ret = kstrtouint(val, 0, &phy_ms);
+
+	if (ret)
+		return ret;
+	zx_phy_ms_apply();
+	return 0;
+}
+
+static const struct kernel_param_ops zx_phy_ms_ops = {
+	.set = zx_phy_ms_set,
+	.get = param_get_uint,
+};
+module_param_cb(phy_ms, &zx_phy_ms_ops, &phy_ms, 0644);
+MODULE_PARM_DESC(phy_ms, "PHY reg 0x9 override: 0x1b00=force master, 0x1300=force slave, 0x0700=prefer master, 0=auto");
+
+/* echo 1 > .../phy_dump  把每个 PHY 的关键寄存器打一遍，判断千兆训练卡在哪一步 */
+static uint phy_dump;
+
+static int zx_phy_dump_set(const char *val, const struct kernel_param *kp)
+{
+	static const int regs[] = { 0x00, 0x01, 0x04, 0x09, 0x0a, 0x10, 0x11, 0x18 };
+	int i, j, v;
+
+	(void)val;
+	(void)kp;
+	if (!zx_eth_cur || !zx_eth_cur->mii)
+		return -ENODEV;
+	for (i = 0; i < ZX_NR_PORTS; i++) {
+		for (j = 0; j < (int)ARRAY_SIZE(regs); j++) {
+			v = zx_mdio_read(zx_eth_cur->mii, zx_eth_cur->phy_addr[i], regs[j]);
+			dev_info(zx_eth_cur->dev, "PHY%d(ad%d) reg 0x%02x = 0x%04x\n",
+				 i, zx_eth_cur->phy_addr[i], regs[j], v & 0xffff);
+			if (regs[j] == 0x0a && v >= 0)
+				dev_info(zx_eth_cur->dev,
+					 "PHY%d 1000BASE-T: ms_fault=%d local_rx_ok=%d remote_rx_ok=%d link_ready=%d\n",
+					 i, (v >> 15) & 1, (v >> 14) & 1,
+					 (v >> 13) & 1, (v >> 12) & 1);
+		}
+	}
+	return 0;
+}
+
+static const struct kernel_param_ops zx_phy_dump_ops = {
+	.set = zx_phy_dump_set,
+	.get = param_get_uint,
+};
+module_param_cb(phy_dump, &zx_phy_dump_ops, &phy_dump, 0644);
+MODULE_PARM_DESC(phy_dump, "write 1 to dump PHY regs 0x00/01/04/09/0a/10/11/18");
+
+/* 扫描用：改完 param 后 echo 1 > phy_apply 生效（会重启自协商） */
+static uint phy_apply;
+
+static int zx_phy_apply_set(const char *val, const struct kernel_param *kp)
+{
+	(void)val;
+	(void)kp;
+	zx_phy_delay_apply();
+	return 0;
+}
+
+static const struct kernel_param_ops zx_phy_apply_ops = {
+	.set = zx_phy_apply_set,
+	.get = param_get_uint,
+};
+module_param_cb(phy_apply, &zx_phy_apply_ops, &phy_apply, 0644);
+module_param(phy_reg10, uint, 0644);
+module_param(phy_reg18, uint, 0644);
+module_param(phy_anar, uint, 0644);
+module_param(phy_port, uint, 0644);
+MODULE_PARM_DESC(phy_apply, "write 1 to apply phy_reg10/phy_delay/phy_reg18/phy_anar");
+MODULE_PARM_DESC(phy_reg10, "PHY reg 0x10 override (default 0xb640)");
+MODULE_PARM_DESC(phy_reg18, "PHY reg 0x18 override (default 0x0005)");
+MODULE_PARM_DESC(phy_anar, "PHY reg 0x04 advertisement override, 0x0401 = only 1000BASE-T FD");
+MODULE_PARM_DESC(phy_port, "bitmask of ports to touch, 0x01=lan1 only, 0x0f=all (default)");
+
 static void zx_switch_init(struct zx_eth *eth)
 {
 	u32 efuse_mode = 0;
@@ -425,19 +603,36 @@ static void zx_switch_init(struct zx_eth *eth)
 		zx_smac_init_port(eth, i, 0x0070e203);
 		sw_w(eth, SW_SMAC_PORT(i), sw_r(eth, SW_SMAC_PORT(i)) & ~0x3);
 		eth->phy_state[i] = -1;
+		eth->phy_an_retry[i] = 0;
+		eth->phy_an_tstamp[i] = jiffies;
+		eth->phy_ms_heal[i] = 0;
 	}
 
 	if (eth->efuse) {
 		writel(1, eth->efuse);
 		efuse_mode = (readl(eth->efuse + 0x21c) >> 24) & 0x3;
 	}
+	phy_delay_auto = (efuse_mode == 1 || efuse_mode == 2) ? 0x1c : 0x18;
+	dev_info(eth->dev, "GEPHY delay: efuse_mode=%u auto=0x%02x%s\n",
+		 efuse_mode, phy_delay_auto, phy_delay ? " (overridden)" : "");
 	for (i = 0; i < ZX_NR_PORTS; i++) {
 		int bmcr;
 
 		zx_mdio_write(eth->mii, eth->phy_addr[i], 0x10, 0xb640);
 		zx_mdio_write(eth->mii, eth->phy_addr[i], 0x11,
-			      (efuse_mode == 1 || efuse_mode == 2) ? 0x1c : 0x18);
+			      phy_delay ? phy_delay : phy_delay_auto);
+		if (phy_reg10)
+			zx_mdio_write(eth->mii, eth->phy_addr[i], 0x10, phy_reg10);
+		/* 复位默认的 reg4 带 0x1000 保留位。实测：只要对它写一次干净值，
+		 * 之后的自协商就稳定落到 1000M，写 0x01e1 和 0x11e1 效果一样。
+		 */
+		zx_mdio_write(eth->mii, eth->phy_addr[i], 0x04,
+			      phy_anar ? phy_anar : 0x01e1);
 		zx_mdio_write(eth->mii, eth->phy_addr[i], 0x18, 0x0005);
+		if (phy_ms)
+			zx_mdio_write(eth->mii, eth->phy_addr[i], 0x09, phy_ms);
+		if (phy_reg18)
+			zx_mdio_write(eth->mii, eth->phy_addr[i], 0x18, phy_reg18);
 		zx_mdio_read(eth->mii, eth->phy_addr[i], 0x19);
 		/* Clear MII BMCR_PDOWN left by U-Boot do_bootzpon and restart autoneg */
 		bmcr = zx_mdio_read(eth->mii, eth->phy_addr[i], MII_BMCR);
@@ -455,11 +650,12 @@ static void zx_phy_poll_work(struct work_struct *work)
 
 	for (i = 0; i < ZX_NR_PORTS; i++) {
 		struct zx_port *zp = eth->ports[i];
-		int st, spd, dpx, key;
+		int st, spd = 3, dpx, key;
 
 		if (!zp || !netif_running(zp->ndev)) {
 			if (eth->phy_state[i] != -1) {
 				eth->phy_state[i] = -1;
+				eth->phy_ms_heal[i] = 0;
 				sw_w(eth, SW_SMAC_PORT(i),
 				     sw_r(eth, SW_SMAC_PORT(i)) & ~0x3);
 			}
@@ -475,9 +671,11 @@ static void zx_phy_poll_work(struct work_struct *work)
 
 		zx_mdio_read(eth->mii, eth->phy_addr[i], 0x19);
 		st = zx_mdio_read(eth->mii, eth->phy_addr[i], 0x1a);
+		spd = 3;
 		if (st < 0 || !(st & 0x40)) {
 			if (eth->phy_state[i] != -1) {
 				eth->phy_state[i] = -1;
+				eth->phy_ms_heal[i] = 0;
 				zp->speed = SPEED_UNKNOWN;
 				zp->duplex = DUPLEX_UNKNOWN;
 				sw_w(eth, SW_SMAC_PORT(i),
@@ -490,10 +688,58 @@ static void zx_phy_poll_work(struct work_struct *work)
 			continue;
 		}
 
+		/*
+		 * 每次轮询都从 PHY 状态寄存器解出速率/双工。原先只在
+		 * “状态发生变化的这一刻”才赋值，其余时刻 spd 恒为 3（未知），
+		 * 造成下面 100M 重试判断永远拿不到 spd==1 —— 3 次自协商重试
+		 * 从未真正执行过。
+		 */
+		spd = (st >> 8) & 0x3;
+		dpx = (st >> 7) & 0x1;
 		key = st & 0x380;
 		if (key != eth->phy_state[i]) {
-			spd = (st >> 8) & 0x3;
-			dpx = (st >> 7) & 0x1;
+			/*
+			 * 首次建立链路就落在 100M：此时 carrier 还没拉起，
+			 * 就地重启一次自协商（可选先把 PHY 写死为千兆主/从），
+			 * 失败就接受 100M，不再在 link up 状态下反复抖链接。
+			 */
+			if (spd == 1 && eth->phy_state[i] == -1 &&
+			    eth->phy_an_retry[i] < an_retry_max) {
+				eth->phy_an_retry[i]++;
+				if (phy_ms)
+					zx_mdio_write(eth->mii, eth->phy_addr[i],
+						      0x09, phy_ms);
+				zx_mdio_write(eth->mii, eth->phy_addr[i], MII_BMCR,
+					      BMCR_ANENABLE | BMCR_ANRESTART);
+				netdev_info(zp->ndev,
+					    "100M at first link, AN restart (%u/%u) ms=0x%04x\n",
+					    eth->phy_an_retry[i], an_retry_max, phy_ms);
+				continue;
+			}
+			/*
+			 * ms_fault 自愈：链路已经协商到 1000M，但 1000BASE-T 状态
+			 * 寄存器 0x0A 的 bit15 报主从冲突（对端与本端被配成同一方向），
+			 * 此时把本端 reg0x09 的主从位翻一次再重启自协商，
+			 * 每个口最多试 ms_heal_max 次，避免来回抖链路。
+			 */
+			if (spd == 2 && ms_heal_max &&
+			    eth->phy_ms_heal[i] < ms_heal_max) {
+				int ms = zx_mdio_read(eth->mii, eth->phy_addr[i], 0x0a);
+
+				if (ms > 0 && (ms & 0x8000)) {
+					u32 cur = phy_ms ? phy_ms : 0x0700;
+					u32 flip = cur ^ 0x0800;
+
+					eth->phy_ms_heal[i]++;
+					zx_mdio_write(eth->mii, eth->phy_addr[i], 0x09, flip);
+					zx_mdio_write(eth->mii, eth->phy_addr[i], MII_BMCR,
+						      BMCR_ANENABLE | BMCR_ANRESTART);
+					netdev_info(zp->ndev,
+						    "ms_fault=1, flip master/slave reg9=0x%04x (%u/%u)\n",
+						    flip, eth->phy_ms_heal[i], ms_heal_max);
+					continue;
+				}
+			}
 			if (spd != 3) {
 				zx_smac_config_speed(eth, i, spd, dpx);
 				eth->phy_state[i] = key;
@@ -514,6 +760,7 @@ static void zx_phy_poll_work(struct work_struct *work)
 			if (!netif_carrier_ok(zp->ndev))
 				netif_carrier_on(zp->ndev);
 		}
+
 	}
 
 	if (any_running)
@@ -1871,6 +2118,7 @@ static int zx_eth_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, eth);
+	zx_eth_cur = eth;
 
 	for (i = 0; i < ZX_NR_PORTS; i++) {
 		struct net_device *ndev;

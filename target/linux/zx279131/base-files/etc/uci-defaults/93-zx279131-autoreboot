@@ -1,0 +1,5 @@
+#!/bin/sh
+# 打开 cron 服务（首次启动建立 rc.d 软链接）
+/etc/init.d/cron enable 2>/dev/null
+/etc/init.d/cron restart 2>/dev/null
+exit 0

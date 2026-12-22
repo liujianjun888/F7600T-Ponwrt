@@ -58,12 +58,13 @@ board_config_update
 
 case "$(board_name)" in
 zte,f7610m0|\
-zte,f7610u)
+zte,f7600t)
+	# lan1~lan4 与 WiFi 全部组成 br-lan；wan 默认落在 pon0（协议 none，PPPoE 由用户填账号）
 	ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "pon0"
+	ucidef_set_interface "wan" protocol "none" ifname "pon0"
 	lan_mac=$(zte_paramtag_read_mac)
 	if [ -n "$lan_mac" ]; then
 		ucidef_set_interface_macaddr "lan" "$lan_mac"
-		ucidef_set_interface_macaddr "wan" "$(macaddr_add "$lan_mac" 1)"
 	fi
 	;;
 esac

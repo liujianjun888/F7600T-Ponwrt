@@ -1,0 +1,87 @@
+#!/bin/sh
+# B 方案：plugin_data 只承担 overlay，根在 rootfs1 / rootfs2 的 squashfs（只读）。
+# 分区编号会随 DTS 变化（拆出 rootfs2 后 plugin_data 由 mtd12 变 mtd13），
+# 所以一律按名字去 /proc/mtd 里查，不写死编号。
+# 必须在 preinit_main 阶段、mount_root 之前完成：分区不是 UBI -> 初始化；卷不存在 ->
+# 分配 rootfs_data；卷内没有 UBIFS 超级块 -> 用镜像自带的建卷工具产出一个空卷。
+# 本镜像没有 mdev applet、/dev 是 tmpfs，所以 ubi 设备节点按 sysfs 的 dev 自己 mknod。
+
+plugin_log() {
+	echo "plugin_data_ubi: $*" > /dev/kmsg 2>/dev/null
+}
+
+rd_magic() {
+	dd if="$1" bs=4 count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"'
+}
+
+mtd_index() {
+	awk -v n="\"$1\"" '$4 == n { x=$1; gsub("[a-z:]", "", x); print x; exit }' /proc/mtd
+}
+
+mknod_from_sysfs() {
+	# $1 = /sys/class/ubi/xxx   $2 = /dev/xxx
+	local val maj min
+	val=$(cat "$1/dev" 2>/dev/null)
+	[ -n "$val" ] || return 1
+	maj=${val%:*}
+	min=${val#*:}
+	[ -e "$2" ] || mknod "$2" c "$maj" "$min" 2>/dev/null
+	[ -e "$2" ]
+}
+
+plugin_data_ubi() {
+	local mtd dev magic vol volsys eb cnt fsmagic
+
+	mtd=$(mtd_index plugin_data)
+	[ -n "$mtd" ] || { plugin_log "plugin_data partition not found"; return 0; }
+	dev=/dev/mtd$mtd
+	[ -e "$dev" ] || { plugin_log "no $dev"; return 0; }
+	[ -d /sys/class/ubi ] || { plugin_log "no ubi class, skip"; return 0; }
+	[ -x /usr/sbin/mkfs.ubifs ] || { plugin_log "no mkfs.ubifs, skip"; return 0; }
+
+	magic=$(rd_magic "$dev")
+	if [ "$magic" != "55424923" ]; then
+		plugin_log "formatting mtd$mtd magic=$magic"
+		ubiformat "$dev" -y -q >/dev/null 2>&1
+		plugin_log "after format magic=$(rd_magic "$dev")"
+	fi
+
+	[ -d /sys/class/ubi/ubi0 ] || ubiattach -m "$mtd" -d 0 >/dev/null 2>&1
+	[ -d /sys/class/ubi/ubi0 ] || { plugin_log "attach failed"; return 0; }
+	plugin_log "attached ubi0 (mtd$mtd)"
+
+	mknod_from_sysfs /sys/class/ubi/ubi0 /dev/ubi0 || { plugin_log "no ubi0 node"; return 0; }
+
+	if ! grep -qs "rootfs_data" /sys/class/ubi/ubi0_*/name 2>/dev/null; then
+		ubimkvol /dev/ubi0 -N rootfs_data -m >/dev/null 2>&1
+		plugin_log "ubimkvol rc=$?"
+	fi
+
+	vol=""
+	volsys=""
+	for n in /sys/class/ubi/ubi0_*; do
+		[ -r "$n/name" ] || continue
+		[ "$(cat "$n/name" 2>/dev/null)" = "rootfs_data" ] || continue
+		volsys="$n"
+		vol="/dev/$(basename "$n")"
+		break
+	done
+	[ -n "$vol" ] || { plugin_log "no rootfs_data volume"; return 0; }
+	mknod_from_sysfs "$volsys" "$vol" || { plugin_log "no $vol node"; return 0; }
+
+	# UBIFS 超块 node magic = 0x06101831，小端字节序为 31181006
+	fsmagic=$(rd_magic "$vol")
+	if [ "$fsmagic" != "31181006" ]; then
+		eb=$(cat "$volsys/total_eraseblocks" 2>/dev/null)
+		[ -n "$eb" ] || eb=990
+		cnt=$((eb - 2))
+		[ "$cnt" -gt 8 ] || cnt=8
+		mkfs.ubifs -m 2048 -e 126976 -c "$cnt" -x none -r /mnt "$vol" >/dev/null 2>&1
+		plugin_log "mkfs rc=$? vol=$vol cnt=$cnt magic=$(rd_magic "$vol")"
+	fi
+
+	plugin_log "done vol=$vol"
+	return 0
+}
+
+boot_hook_add preinit_main plugin_data_ubi

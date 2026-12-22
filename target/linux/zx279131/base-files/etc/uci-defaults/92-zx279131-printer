@@ -1,0 +1,7 @@
+#!/bin/sh
+# p910nd 默认 enabled=0，这里打开；没插打印机时 init 脚本自己会跳过。
+uci -q get p910nd.@p910nd[0] >/dev/null 2>&1 || exit 0
+uci -q set p910nd.@p910nd[0].enabled='1'
+uci -q set p910nd.@p910nd[0].device='/dev/usb/lp0'
+uci -q commit p910nd
+exit 0

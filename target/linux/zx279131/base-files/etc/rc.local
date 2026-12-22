@@ -1,0 +1,30 @@
+#!/bin/sh
+# Put your custom commands here that should be executed once
+# the system init finished. By default this file does nothing.
+
+# 7600T runtime tuning
+(
+	i=0
+	while [ $i -lt 40 ] && [ ! -d /sys/class/net/phy1-ap0 ]; do
+		sleep 1
+		i=$((i+1))
+	done
+	sleep 1
+	# panel LEDs (netdev trigger needs device_name AND link mode enabled)
+	[ -d /sys/class/leds/green:phone ] && echo lan1 > /sys/class/leds/green:phone/device_name 2>/dev/null
+	[ -d /sys/class/leds/green:phone ] && echo 1 > /sys/class/leds/green:phone/link 2>/dev/null
+	# wifi LED: green:storage follows 5G AP (phy1-ap0); radio0 off -> interface gone -> led off
+	[ -d /sys/class/leds/green:storage ] && echo phy1-ap0 > /sys/class/leds/green:storage/device_name 2>/dev/null
+	[ -d /sys/class/leds/green:storage ] && echo 1 > /sys/class/leds/green:storage/link 2>/dev/null
+	# wifi throughput: irq on CPU1, RPS to CPU0, larger backlog
+	echo 4096 > /proc/sys/net/core/netdev_max_backlog 2>/dev/null
+	echo 32768 > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null
+	irq=$(grep -m1 mt7915e /proc/interrupts | cut -d: -f1 | tr -d ' ')
+	[ -n "$irq" ] && echo 2 > /proc/irq/$irq/smp_affinity 2>/dev/null
+	for q in /sys/class/net/phy1-ap0/queues/rx-*/rps_cpus; do
+		echo 4096 > "${q%rps_cpus}rps_flow_cnt" 2>/dev/null
+		echo 1 > "$q" 2>/dev/null
+	done
+) &
+
+exit 0

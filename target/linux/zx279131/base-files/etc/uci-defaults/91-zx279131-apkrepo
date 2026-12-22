@@ -1,0 +1,19 @@
+#!/bin/sh
+# 修正默认 apk 源：
+#  1) pon_drivers / pon_userspace 是私有 feed，官方镜像站没有对应目录，
+#     留着只会让 apk update 报 404/unavailable，这里剔除（这两个 feed 的包已经编进固件）。
+#  2) 源统一固定为 downloads.openwrt.org。
+#     国内镜像（mirrors.ustc.edu.cn / mirrors.tuna.tsinghua.edu.cn）在 apk 3.0.5 上
+#     一律报 "updating and opening ...: I/O error"，而用 wget 拉同一个 URL 正常，
+#     属于 apk 对该类镜像 CDN 响应的兼容问题；切官方源后 apk update 干净通过
+#     （实测 OK: 9939 distinct packages available）。
+
+D=/etc/apk/repositories.d/distfeeds.list
+[ -f "$D" ] || exit 0
+
+sed -i -e '/\/pon_drivers\//d' -e '/\/pon_userspace\//d' \
+       -e 's#https\?://mirrors\.ustc\.edu\.cn/openwrt/#https://downloads.openwrt.org/#' \
+       -e 's#https\?://mirrors\.tuna\.tsinghua\.edu\.cn/openwrt/#https://downloads.openwrt.org/#' \
+       "$D"
+
+exit 0

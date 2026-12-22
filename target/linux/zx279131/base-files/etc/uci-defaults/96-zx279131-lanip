@@ -1,0 +1,19 @@
+#!/bin/sh
+# 默认 LAN 网段改为 192.168.8.0/24，避开常见主光猫的 192.168.1.0/24。
+# 仅在出厂默认值未被改动时生效，用户改过就不动。
+
+cur=$(uci -q get network.lan.ipaddr)
+[ -n "$cur" ] || cur="192.168.1.1"
+
+case "$cur" in
+192.168.1.1|192.168.1.1/24)
+	uci -q set network.lan.ipaddr='192.168.8.1'
+	uci -q set network.lan.netmask='255.255.255.0'
+	uci -q set dhcp.lan.start='100'
+	uci -q set dhcp.lan.limit='150'
+	uci -q commit network
+	uci -q commit dhcp
+	;;
+esac
+
+exit 0

@@ -4,6 +4,29 @@ ZX279131_USB_PACKAGES := \
 	kmod-usb-storage kmod-usb-storage-uas \
 	kmod-fs-ext4 kmod-fs-vfat kmod-fs-exfat ntfs-3g
 
+define Device/zte_f7600t
+  $(call Device/FitImage)
+  DEVICE_VENDOR := ZTE
+  DEVICE_MODEL := F7600T
+  SOC := zx279131
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  KERNEL_IN_UBI :=
+  IMAGES := sysupgrade.bin factory-ubi.bin
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+  IMAGE/factory-ubi.bin := append-ubi
+  DEVICE_PACKAGES += kmod-gpio-button-hotplug $(ZX279131_USB_PACKAGES) \
+	kmod-mt7915e kmod-mt7916-firmware wpad-basic-mbedtls \
+	kmod-nft-bridge kmod-nf-conntrack-bridge iperf3 \
+	kmod-zx279131-xpon airoha-ponctl airoha-pond \
+	luci luci-ssl default-settings-chn \
+	luci-app-pon luci-i18n-pon-zh-cn \
+	luci-app-zx279131-hw luci-i18n-zx279131-hw-zh-cn \
+	p910nd kmod-usb-printer \
+	htop
+endef
+TARGET_DEVICES += zte_f7600t
+
 define Device/zte_f7610u
   $(call Device/FitImage)
   DEVICE_VENDOR := ZTE

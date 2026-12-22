@@ -1,0 +1,12 @@
+#!/bin/sh
+# PON 光口（pon0）默认作为独立接口存在但不下发 DHCP、不参与默认路由，
+# 需要当 PON WAN 用时把 proto 改成 dhcp 或 pppoe 即可。
+
+uci -q get network.pon >/dev/null || {
+	uci -q set network.pon=interface
+	uci -q set network.pon.proto='none'
+	uci -q set network.pon.device='pon0'
+	uci -q commit network
+}
+
+exit 0

@@ -1,0 +1,2 @@
+# 每天 03:00 执行一次
+0 3 * * * /usr/sbin/zx-autoreboot >/dev/null 2>&1

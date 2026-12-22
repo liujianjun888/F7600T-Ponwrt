@@ -12,7 +12,7 @@ zte,f7610m0)
 	def_equip='F7610M0'
 	;;
 *)
-	def_equip='F7610U'
+	def_equip='F7600T'
 	;;
 esac
 

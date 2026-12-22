@@ -1,0 +1,28 @@
+#!/bin/sh
+# 每日定时重启执行器
+#   uci set autoreboot.main.enabled=0     关闭
+#   uci set autoreboot.main.enabled=1     打开
+#   uci set autoreboot.main.time='04:30'  改时间
+#   uci commit autoreboot
+
+. /lib/functions.sh
+
+enabled=1
+want="03:00"
+
+handle_section() {
+	config_get_bool enabled "$1" enabled 1
+	config_get want "$1" time "03:00"
+}
+
+config_load autoreboot
+config_foreach handle_section autoreboot
+
+[ "$enabled" = "1" ] || exit 0
+
+now=$(date +%H:%M)
+[ "$now" = "$want" ] || exit 0
+
+logger -t zx-autoreboot "daily reboot ($want)"
+sync
+reboot

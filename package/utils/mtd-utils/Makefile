@@ -65,6 +65,7 @@ CONFIGURE_ARGS += \
 	--enable-tests \
 	--disable-unit-tests \
 	--without-crypto \
+	--without-selinux \
 	--without-xattr \
 	--without-zstd \
 	--without-lzo \
@@ -93,5 +94,22 @@ define Package/nand-utils/install
 	$(PKG_INSTALL_DIR)/usr/lib/mtd-utils/nandbiterrs $(1)/usr/sbin/
 endef
 
+define Package/mkfs-ubifs
+ $(call Package/mtd-utils/Default)
+  TITLE:=Utility to create UBIFS filesystem images
+  DEPENDS:=+libuuid
+endef
+
+define Package/mkfs-ubifs/description
+ Utility to create UBIFS filesystem images (used to format a freshly
+ created UBI volume that will be mounted as the overlay).
+endef
+
+define Package/mkfs-ubifs/install
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/sbin/mkfs.ubifs $(1)/usr/sbin/
+endef
+
 $(eval $(call BuildPackage,ubi-utils))
 $(eval $(call BuildPackage,nand-utils))
+$(eval $(call BuildPackage,mkfs-ubifs))

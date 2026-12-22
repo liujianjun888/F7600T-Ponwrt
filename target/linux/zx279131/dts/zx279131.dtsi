@@ -202,7 +202,7 @@
 			#interrupt-cells = <1>;
 			zte,port-id = <1>;
 			linux,pci-domain = <1>;
-			max-link-speed = <1>;
+			max-link-speed = <2>;
 			num-lanes = <1>;
 			dma-coherent;
 			reg = <0x0 0x3f000000 0x0 0x4000>,

@@ -1,0 +1,3 @@
+config autoreboot 'main'
+	option enabled '1'
+	option time '03:00'
