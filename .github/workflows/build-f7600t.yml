@@ -137,7 +137,7 @@ jobs:
       - name: Build firmware
         shell: bash
         run: |
-          set -uo pipefail
+          set +e -u -o pipefail
           yes '' 2>/dev/null | make -j$(( $(nproc) + 1 )) V=s 2>&1 | tee build.log
           rc=${PIPESTATUS[1]}
           echo "=== make exit code: $rc ==="
