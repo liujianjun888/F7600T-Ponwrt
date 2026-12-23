@@ -69,6 +69,7 @@ jobs:
             'CONFIG_TARGET_zx279131_generic_DEVICE_zte_f7600t=y' \
             'CONFIG_TARGET_ROOTFS_INITRAMFS=y' \
             'CONFIG_CCACHE=y' \
+            'CONFIG_JSON_OVERVIEW_IMAGE_INFO=n' \
             'CONFIG_PACKAGE_wpad-mbedtls=y' \
             'CONFIG_PACKAGE_uboot-envtools=y' \
             'CONFIG_PACKAGE_zte-iptv-msd=y' \
