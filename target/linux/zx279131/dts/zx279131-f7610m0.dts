@@ -118,8 +118,8 @@
 		};
 
 		wlan {
-			label = "wlan";
-			linux,code = <KEY_RFKILL>;
+			label = "wps";
+			linux,code = <KEY_WPS_BUTTON>;
 			gpios = <&gpio0 40 GPIO_ACTIVE_LOW>;
 			debounce-interval = <60>;
 		};
