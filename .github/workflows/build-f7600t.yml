@@ -126,6 +126,9 @@ jobs:
           ls -l staging_dir/host/bin/rustc staging_dir/host/bin/cargo
           staging_dir/host/bin/rustc --version
           staging_dir/host/bin/cargo --version
+          echo '=== build target toolchain (required before libstd-rust) ==='
+          make toolchain/install -j$(( $(nproc) + 1 )) V=s
+          ls -l staging_dir/toolchain-*/lib/libgcc_s.so.* || true
           echo '=== build libstd-rust for target ==='
           make package/libs/libstd-rust/compile -j$(( $(nproc) + 1 )) V=s
           echo '=== rust toolchain ready ==='
