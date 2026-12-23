@@ -58,6 +58,7 @@ jobs:
             'CONFIG_TARGET_zx279131_generic_DEVICE_zte_f7600t=y' \
             'CONFIG_TARGET_ROOTFS_INITRAMFS=y' \
             'CONFIG_CCACHE=y' \
+            'CONFIG_PACKAGE_wpad-mbedtls=y' \
             'CONFIG_PACKAGE_uboot-envtools=y' \
             'CONFIG_PACKAGE_zte-iptv-msd=y' \
             'CONFIG_PACKAGE_zte-iptv-omcproxy=y' \
@@ -68,7 +69,7 @@ jobs:
           echo '--- selected ---'
           grep -E 'CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|CONFIG_TARGET_ROOTFS_INITRAMFS' .config
           echo '--- compat / packages ---'
-          grep -E '^CONFIG_COMPAT|^CONFIG_CCACHE|^CONFIG_PACKAGE_(zte|luci-app-zte|uboot-envtools)' .config
+          grep -E '^CONFIG_COMPAT|^CONFIG_CCACHE|^CONFIG_PACKAGE_(wpad|zte|luci-app-zte|uboot-envtools)' .config
       - name: Download sources
         run: make download -j$(nproc)
       - name: Build firmware

@@ -1,7 +1,5 @@
 #!/bin/sh
 
-[ -e "/lib/firmware/$FIRMWARE" ] && exit 0
-
 . /lib/functions.sh
 . /lib/functions/caldata.sh
 . /lib/functions/system.sh
@@ -62,6 +60,29 @@ zte_paramtag_read_mac() {
 case "$(board_name)" in
 zte,f7610m0|\
 zte,f7600t)
+	ee="/lib/firmware/$FIRMWARE"
+	bundle="/usr/share/zte/mt7916_eeprom.bin"
+
+	lan_mac=$(get_mac_label_json 2>/dev/null)
+	[ -n "$lan_mac" ] || lan_mac=$(zte_paramtag_read_mac)
+
+	# 校准数据已随固件打包（ro 只读目录）；首次开机拷贝到可写 overlay 固件目录，
+	# 再按本机 LAN MAC 回填。rootfs 本身只读，不能直接在打包文件上改 MAC。
+	if [ ! -e "$ee" ] && [ -e "$bundle" ]; then
+		mkdir -p /lib/firmware/mediatek
+		cp "$bundle" "$ee"
+		chmod 0644 "$ee"
+	fi
+
+	if [ -e "$ee" ]; then
+		if [ -n "$lan_mac" ]; then
+			wifi_mac=$(macaddr_add "$lan_mac" 2)
+			[ -n "$wifi_mac" ] && caldata_patch_data "${wifi_mac//:/}" 0x4 "" "$ee"
+		fi
+		exit 0
+	fi
+
+	# 回退：rootfs 未打包 eeprom 时，从 wlan 分区 caldata 提取。
 	mtd_idx=$(find_mtd_index "wlan")
 	[ -n "$mtd_idx" ] || caldata_die "no wlan mtd partition found"
 
@@ -90,16 +111,14 @@ zte,f7600t)
 		caldata_die "invalid MT7916 eeprom magic in caldata"
 	fi
 
-	lan_mac=$(get_mac_label_json 2>/dev/null)
-	[ -n "$lan_mac" ] || lan_mac=$(zte_paramtag_read_mac)
 	if [ -n "$lan_mac" ]; then
 		wifi_mac=$(macaddr_add "$lan_mac" 2)
 		[ -n "$wifi_mac" ] && caldata_patch_data "${wifi_mac//:/}" 0x4 "" "$tmp_ee"
 	fi
 
 	mkdir -p /lib/firmware/mediatek
-	mv -f "$tmp_ee" "/lib/firmware/$FIRMWARE"
-	chmod 0644 "/lib/firmware/$FIRMWARE"
+	mv -f "$tmp_ee" "$ee"
+	chmod 0644 "$ee"
 	;;
 *)
 	exit 1

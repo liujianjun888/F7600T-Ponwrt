@@ -16,7 +16,7 @@ define Device/zte_f7600t
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   IMAGE/factory-ubi.bin := append-ubi
   DEVICE_PACKAGES += kmod-gpio-button-hotplug $(ZX279131_USB_PACKAGES) \
-	kmod-mt7915e kmod-mt7916-firmware wpad-basic-mbedtls \
+	kmod-mt7915e kmod-mt7916-firmware wpad-mbedtls \
 	kmod-nft-bridge kmod-nf-conntrack-bridge iperf3 \
 	kmod-zx279131-xpon airoha-ponctl airoha-pond \
 	luci luci-ssl default-settings-chn \
@@ -39,7 +39,7 @@ define Device/zte_f7610u
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   IMAGE/factory-ubi.bin := append-ubi
   DEVICE_PACKAGES += kmod-gpio-button-hotplug $(ZX279131_USB_PACKAGES) \
-	kmod-mt7915e kmod-mt7916-firmware wpad-basic-mbedtls \
+	kmod-mt7915e kmod-mt7916-firmware wpad-mbedtls \
 	kmod-nft-bridge kmod-nf-conntrack-bridge iperf3 \
 	kmod-zx279131-xpon airoha-ponctl airoha-pond \
 	luci luci-ssl default-settings-chn \
@@ -61,7 +61,7 @@ define Device/zte_f7610m0
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   IMAGE/factory-ubi.bin := append-ubi
   DEVICE_PACKAGES += kmod-gpio-button-hotplug $(ZX279131_USB_PACKAGES) \
-	kmod-mt7915e kmod-mt7916-firmware wpad-basic-mbedtls \
+	kmod-mt7915e kmod-mt7916-firmware wpad-mbedtls \
 	kmod-nft-bridge kmod-nf-conntrack-bridge iperf3 \
 	kmod-zx279131-xpon airoha-ponctl airoha-pond \
 	luci luci-ssl default-settings-chn \

@@ -1,0 +1,16 @@
+#!/bin/sh
+# 出厂默认关闭“低 Ack 应答时断开终端”（hostapd disassoc_low_ack=0）。
+# hostapd 默认为 1（有效），这里对所有无线接口写死为 0（无效），
+# 覆盖保留下来的旧配置；新配置在 etc/config/wireless 种子里同样带 0。
+
+. /lib/functions.sh
+
+wifi_set_low_ack_off() {
+	uci -q set "$1.disassoc_low_ack=0"
+}
+
+config_load wireless
+config_foreach wifi_set_low_ack_off wifi-iface
+uci -q commit wireless
+
+exit 0

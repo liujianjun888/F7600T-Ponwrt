@@ -5,6 +5,10 @@
 # 必须在 preinit_main 阶段、mount_root 之前完成：分区不是 UBI -> 初始化；卷不存在 ->
 # 分配 rootfs_data；卷内没有 UBIFS 超级块 -> 用镜像自带的建卷工具产出一个空卷。
 # 本镜像没有 mdev applet、/dev 是 tmpfs，所以 ubi 设备节点按 sysfs 的 dev 自己 mknod。
+#
+# fstools 标记（/overlay/.fs_state 符号链接）：0=UNKNOWN 1=PENDING(待擦除) 2=READY。
+# factoryreset 只做文件级 overlay_delete，空目录与残留文件会留下来；这里在挂载前
+# 检测到 PENDING 就整卷重建，保证恢复出厂后 overlay 干净。
 
 plugin_log() {
 	echo "plugin_data_ubi: $*" > /dev/kmsg 2>/dev/null
@@ -30,7 +34,7 @@ mknod_from_sysfs() {
 }
 
 plugin_data_ubi() {
-	local mtd dev magic vol volsys eb cnt fsmagic
+	local mtd dev magic vol volsys eb cnt fsmagic state
 
 	mtd=$(mtd_index plugin_data)
 	[ -n "$mtd" ] || { plugin_log "plugin_data partition not found"; return 0; }
@@ -68,6 +72,26 @@ plugin_data_ubi() {
 	done
 	[ -n "$vol" ] || { plugin_log "no rootfs_data volume"; return 0; }
 	mknod_from_sysfs "$volsys" "$vol" || { plugin_log "no $vol node"; return 0; }
+
+	# 检测恢复出厂 PENDING 标记：整卷重建一个空 ubifs。
+	mkdir -p /tmp/ovchk
+	if mount -t ubifs -o ro "$vol" /tmp/ovchk 2>/dev/null; then
+		state=$(readlink /tmp/ovchk/.fs_state 2>/dev/null)
+		if [ "$state" = "1" ]; then
+			plugin_log "overlay marked pending, rebuilding rootfs_data volume"
+			umount /tmp/ovchk 2>/dev/null
+			eb=$(cat "$volsys/total_eraseblocks" 2>/dev/null)
+			[ -n "$eb" ] || eb=990
+			cnt=$((eb - 2))
+			[ "$cnt" -gt 8 ] || cnt=8
+			mkfs.ubifs -m 2048 -e 126976 -c "$cnt" -x none -r /mnt "$vol" >/dev/null 2>&1
+			plugin_log "rebuilt empty rootfs_data rc=$? cnt=$cnt"
+		else
+			umount /tmp/ovchk 2>/dev/null
+		fi
+	else
+		plugin_log "ro mount $vol failed, continue"
+	fi
 
 	# UBIFS 超块 node magic = 0x06101831，小端字节序为 31181006
 	fsmagic=$(rd_magic "$vol")
