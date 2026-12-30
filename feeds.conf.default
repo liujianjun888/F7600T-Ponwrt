@@ -1,10 +1,25 @@
-src-git packages https://github.com/immortalwrt/packages.git
-src-git luci https://github.com/immortalwrt/luci.git
-src-git routing https://github.com/openwrt/routing.git
-src-git telephony https://github.com/openwrt/telephony.git
-src-git video https://github.com/openwrt/video.git
-src-git pon_drivers https://github.com/czghzh/openwrt-pon-drivers.git
-src-git pon_userspace https://github.com/czghzh/openwrt-pon-userspace.git
+# F7600T-Ponwrt feeds —— 全部按 commit 锁定（url^<sha>）
+#
+# 为什么锁：scripts/feeds 对 url^<sha> 走 init_commit 分支
+#   git clone --depth 1 <url> && git fetch --depth=1 origin <sha> && git checkout <sha>
+# 并在 feeds update 时明确跳过已给 hash 的 feed（scripts/feeds:242-248）。
+# 锁过之后，上游任何改动都不会再影响本仓库的构建结果。
+#
+# 锁定基线：2026-12-23 run 51441445977（success，kernel 6.18.66）所取的上游 HEAD。
+# 升级某一个库时：只改一条的 sha，单独跑一次 CI 验证通过，再动下一条，别一次换完。
+#
+src-git packages https://github.com/immortalwrt/packages.git^2ae29a3b91592a597af54299b48e99dd47d888fd
+src-git luci https://github.com/immortalwrt/luci.git^6527a602bfe67052afd009566d5d27ecef7eead2
+src-git routing https://github.com/openwrt/routing.git^e6ce3af430da766998bcc8c4f6126e2892f60743
+src-git telephony https://github.com/openwrt/telephony.git^06feffc2c154993f555b43756ef7db6dd7e58225
+src-git pon_drivers https://github.com/czghzh/openwrt-pon-drivers.git^af2c2898df3295c0bc9b14304af79c6bcce39913
+src-git pon_userspace https://github.com/czghzh/openwrt-pon-userspace.git^5fcee79f8a12b0f11a04f6e03d6e9f86548dc5eb
+
+# video feed 已移除：唯一与本机型相关的跨库报错就出在它
+#   feeds/video/frameworks/qt5/qt5base/Config.in:18: error: recursive dependency detected!
+# 本机型一个 qt5/video 包都不选，但 feeds install -a 每次都要评估它。
+#src-git video https://github.com/openwrt/video.git
+
 #src-git targets https://github.com/openwrt/targets.git
 #src-git oldpackages http://git.openwrt.org/packages.git
 #src-link custom /usr/src/openwrt/custom-feed
