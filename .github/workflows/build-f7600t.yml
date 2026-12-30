@@ -37,10 +37,20 @@ jobs:
             .ccache
             staging_dir/host/ccache
             staging_dir/target-*/ccache
-          key: ccache-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # key 不再带 run_id：feeds 锁与 workflow 不变时复用同一份缓存，
+          # 避免每次 run 都往 10GB 配额里再塞一份 1.5G ccache。
+          key: ccache-${{ github.ref_name }}-${{ hashFiles('feeds.conf.default', '.github/workflows/build-f7600t.yml') }}
           restore-keys: |
             ccache-${{ github.ref_name }}-
             ccache-
+
+      - name: Restore download cache
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: dl-${{ hashFiles('feeds.conf.default') }}
+          restore-keys: |
+            dl-
 
       - name: Install build dependencies
         run: |
@@ -58,6 +68,35 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
+      - name: Verify pinned feeds
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail=0
+          count=0
+          while read -r name want; do
+            count=$((count + 1))
+            if [ ! -d "feeds/$name/.git" ]; then
+              echo "::error::feed $name 不存在，feeds update 没落地"
+              fail=1
+              continue
+            fi
+            got=$(git -C "feeds/$name" rev-parse HEAD)
+            if [ "$got" = "$want" ]; then
+              echo "OK   $name $got"
+            else
+              echo "::error::feed $name 漂移：pinned $want，actual $got"
+              fail=1
+            fi
+          done < <(grep -E '^src-git[[:space:]]' feeds.conf.default \
+                   | sed -E 's#^src-git[[:space:]]+([^[:space:]]+)[[:space:]]+[^[:space:]]+\^([0-9a-f]{40}).*#\1 \2#')
+          if [ "$count" -ne $(grep -cE '^src-git[[:space:]]' feeds.conf.default) ]; then
+            echo "::error::feeds.conf.default 里有 feed 没写 commit：锁没锁全"
+            fail=1
+          fi
+          echo "pinned feeds checked: $count"
+          [ "$fail" -eq 0 ]
 
       - name: Configure f7600t
         shell: bash
@@ -113,6 +152,25 @@ jobs:
               echo '::warning::CONFIG_PACKAGE_airoha-ponctl not selected'
             fi
           fi
+
+      - name: Verify kernel 6.18 lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^KERNEL_PATCHVER:=6\.18$' target/linux/zx279131/Makefile
+          test -f target/linux/generic/kernel-6.18
+          test -d target/linux/zx279131/patches-6.18
+          test -d target/linux/zx279131/files-6.18
+          echo "kernel-6.18 detail: $(grep '^LINUX_VERSION-6.18' target/linux/generic/kernel-6.18)"
+          if grep -qE '^CONFIG_TESTING_KERNEL=y' .config; then
+            echo '::error::CONFIG_TESTING_KERNEL=y 会把内核切到 testing 版本，6.18 锁定失效'
+            exit 1
+          fi
+          if grep -qE '^CONFIG_KERNEL_GIT_CLONE_URI=".+"' .config; then
+            echo '::error::CONFIG_KERNEL_GIT_CLONE_URI 被设了，内核不再来自 6.18 tarball'
+            exit 1
+          fi
+          echo 'kernel lock: 6.18 OK'
 
       - name: Download sources
         run: make download -j$(nproc)
