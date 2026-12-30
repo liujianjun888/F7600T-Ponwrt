@@ -1,13 +1,13 @@
 # F7600T-Ponwrt feeds —— 全部按 commit 锁定（url^<sha>）
-#
+# ---
 # 为什么锁：scripts/feeds 对 url^<sha> 走 init_commit 分支
 #   git clone --depth 1 <url> && git fetch --depth=1 origin <sha> && git checkout <sha>
 # 并在 feeds update 时明确跳过已给 hash 的 feed（scripts/feeds:242-248）。
 # 锁过之后，上游任何改动都不会再影响本仓库的构建结果。
-#
+# ---
 # 锁定基线：2026-12-23 run 51441445977（success，kernel 6.18.66）所取的上游 HEAD。
 # 升级某一个库时：只改一条的 sha，单独跑一次 CI 验证通过，再动下一条，别一次换完。
-#
+# ---
 src-git packages https://github.com/immortalwrt/packages.git^2ae29a3b91592a597af54299b48e99dd47d888fd
 src-git luci https://github.com/immortalwrt/luci.git^6527a602bfe67052afd009566d5d27ecef7eead2
 src-git routing https://github.com/openwrt/routing.git^e6ce3af430da766998bcc8c4f6126e2892f60743
