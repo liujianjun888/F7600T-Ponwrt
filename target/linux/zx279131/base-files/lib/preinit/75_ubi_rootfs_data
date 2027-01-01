@@ -59,6 +59,7 @@ ubi_rootfs_data() {
 	dev=/dev/mtd$mtd
 	[ -e "$dev" ] || { ubi_log "no $dev"; return 0; }
 	[ -d /sys/class/ubi ] || { ubi_log "no ubi class, skip"; return 0; }
+	[ -x /usr/sbin/mkfs.ubifs ] || { ubi_log "no mkfs.ubifs, skip"; return 0; }
 
 	# 只读检查：不格式化。没有 UBI 头说明是没刷过 factory 镜像的空片，
 	# 这种状态只能靠 BootWeb / tftp 重刷，不能在这里“修”。
