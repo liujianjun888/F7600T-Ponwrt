@@ -21,7 +21,7 @@
 
 	chosen {
 		stdout-path = "serial0:115200n8";
-		bootargs = "console=ttyAMA0,115200n8 earlycon=zteuart,mmio32,0x10d0d000 root=/dev/mtdblock10 rootfstype=squashfs rootwait";
+		bootargs = "console=ttyAMA0,115200n8 earlycon=zteuart,mmio32,0x10d0d000 ubi.mtd=ubi ubi.block=0,rootfs root=/dev/ubiblock0_0 rootfstype=squashfs rootwait";
 	};
 
 	memory@80000000 {
@@ -219,44 +219,27 @@
 				reg = <0x00800000 0x00800000>;
 			};
 
+			/* BootWeb 保留槽：16 MiB，只存 bootweb 镜像，任何升级流程都不擦写 */
 			partition@1000000 {
 				label = "framework";
 				reg = <0x01000000 0x01000000>;
 			};
 
+			/* kernel 裸 FIT 槽：U-Boot 无 ubi 命令，内核只能裸放 */
 			partition@2000000 {
 				label = "framework1";
 				reg = <0x02000000 0x01000000>;
 			};
 
+			/*
+			 * 单一 UBI 池：原厂 dbus(6M)+kernel1(8M)+rootfs1(30M)+
+			 * kernel2(8M)+rootfs2(30M)+plugin_data(126M) = 208 MiB 全部合并。
+			 * 卷序固定：rootfs(vol0, squashfs 静态) / rootfs_data(vol1, ubifs -m)，
+			 * 对应 cmdline ubi.block=0,rootfs -> /dev/ubiblock0_0。
+			 */
 			partition@3000000 {
-				label = "dbus";
-				reg = <0x03000000 0x00600000>;
-			};
-
-			partition@3600000 {
-				label = "kernel1";
-				reg = <0x03600000 0x00800000>;
-			};
-
-			partition@3e00000 {
-				label = "rootfs1";
-				reg = <0x03e00000 0x01e00000>;
-			};
-
-			partition@5c00000 {
-				label = "kernel2";
-				reg = <0x05c00000 0x00800000>;
-			};
-
-			partition@6400000 {
-				label = "rootfs2";
-				reg = <0x06400000 0x01e00000>;
-			};
-
-			partition@8200000 {
-				label = "plugin_data";
-				reg = <0x08200000 0x07e00000>;
+				label = "ubi";
+				reg = <0x03000000 0x0d000000>;
 				compatible = "linux,ubi";
 			};
 		};

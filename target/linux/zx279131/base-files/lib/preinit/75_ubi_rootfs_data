@@ -1,0 +1,119 @@
+#!/bin/sh
+# 单一 UBI 池布局下的 overlay 准备（F7600T 新 flash 布局）。
+#
+#   ubi 分区 0x03000000 / 208 MiB，卷序固定：
+#       vol0 rootfs       squashfs（静态只读，ubinize 生成）-> /dev/ubiblock0_0 挂 /
+#       vol1 rootfs_data  ubifs（-m，随剩余空间自动伸展）    -> overlay
+#
+# 本脚本只负责 rootfs_data：
+#   1) 确认 ubi 已 attach（正常情况 cmdline 的 ubi.mtd=ubi 已经在内核启动时完成）
+#   2) 卷不存在就 ubimkvol -m 建一个
+#   3) 按 fstools 的 /overlay/.fs_state 标记（1=PENDING）整卷重建，保证恢复出厂干净
+#   4) 卷内没有 UBIFS 超级块就 mkfs.ubifs 产一个空卷
+#
+# 关键约束：**绝不 ubiformat、绝不 ubirmvol 掉 rootfs**。这个分区里同时躺着只读
+# 根文件系统，任何“整片重建”都会把系统删掉，只能由 factory 镜像 / BootWeb 重刷。
+#
+# 分区编号会随 DTS 变化，一律按名字去 /proc/mtd 里查，不写死编号。
+
+ubi_log() {
+	echo "ubi_rootfs_data: $*" > /dev/kmsg 2>/dev/null
+}
+
+rd_magic() {
+	dd if="$1" bs=4 count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"'
+}
+
+mtd_index() {
+	awk -v n="\"$1\"" '$4 == n { x=$1; gsub("[a-z:]", "", x); print x; exit }' /proc/mtd
+}
+
+mknod_from_sysfs() {
+	# $1 = /sys/class/ubi/xxx   $2 = /dev/xxx
+	local val maj min
+	val=$(cat "$1/dev" 2>/dev/null)
+	[ -n "$val" ] || return 1
+	maj=${val%:*}
+	min=${val#*:}
+	[ -e "$2" ] || mknod "$2" c "$maj" "$min" 2>/dev/null
+	[ -e "$2" ]
+}
+
+mkfs_rootfs_data() {
+	# $1 = 卷节点  $2 = 卷 sysfs 目录
+	local eb cnt
+	eb=$(cat "$2/total_eraseblocks" 2>/dev/null)
+	[ -n "$eb" ] || eb=990
+	cnt=$((eb - 2))
+	[ "$cnt" -gt 8 ] || cnt=8
+	mkdir -p /mnt
+	mkfs.ubifs -m 2048 -e 126976 -c "$cnt" -x none -r /mnt "$1" >/dev/null 2>&1
+	ubi_log "mkfs rootfs_data rc=$? cnt=$cnt"
+}
+
+ubi_rootfs_data() {
+	local mtd dev magic vol volsys n eb cnt fsmagic state
+
+	mtd=$(mtd_index ubi)
+	[ -n "$mtd" ] || { ubi_log "ubi partition not found"; return 0; }
+	dev=/dev/mtd$mtd
+	[ -e "$dev" ] || { ubi_log "no $dev"; return 0; }
+	[ -d /sys/class/ubi ] || { ubi_log "no ubi class, skip"; return 0; }
+
+	# 只读检查：不格式化。没有 UBI 头说明是没刷过 factory 镜像的空片，
+	# 这种状态只能靠 BootWeb / tftp 重刷，不能在这里“修”。
+	magic=$(rd_magic "$dev")
+	if [ "$magic" != "55424923" ]; then
+		ubi_log "mtd$mtd has no UBI magic (magic=$magic), refuse to format"
+		return 0
+	fi
+
+	[ -d /sys/class/ubi/ubi0 ] || ubiattach -m "$mtd" -d 0 >/dev/null 2>&1
+	[ -d /sys/class/ubi/ubi0 ] || { ubi_log "attach failed"; return 0; }
+
+	mknod_from_sysfs /sys/class/ubi/ubi0 /dev/ubi0 || { ubi_log "no ubi0 node"; return 0; }
+
+	if ! grep -qs "rootfs_data" /sys/class/ubi/ubi0_*/name 2>/dev/null; then
+		ubimkvol /dev/ubi0 -N rootfs_data -m >/dev/null 2>&1
+		ubi_log "ubimkvol rootfs_data rc=$?"
+	fi
+
+	vol=""
+	volsys=""
+	for n in /sys/class/ubi/ubi0_*; do
+		[ -r "$n/name" ] || continue
+		[ "$(cat "$n/name" 2>/dev/null)" = "rootfs_data" ] || continue
+		volsys="$n"
+		vol="/dev/$(basename "$n")"
+		break
+	done
+	[ -n "$vol" ] || { ubi_log "no rootfs_data volume"; return 0; }
+	mknod_from_sysfs "$volsys" "$vol" || { ubi_log "no $vol node"; return 0; }
+
+	# 恢复出厂：fstools 会在 /overlay 里留下 .fs_state=1 (PENDING)，此时整卷重建。
+	mkdir -p /tmp/ovchk
+	if mount -t ubifs -o ro "$vol" /tmp/ovchk 2>/dev/null; then
+		state=$(readlink /tmp/ovchk/.fs_state 2>/dev/null)
+		if [ "$state" = "1" ]; then
+			ubi_log "overlay marked pending, rebuilding rootfs_data"
+			umount /tmp/ovchk 2>/dev/null
+			mkfs_rootfs_data "$vol" "$volsys"
+		else
+			umount /tmp/ovchk 2>/dev/null
+		fi
+	else
+		ubi_log "ro mount $vol failed, continue"
+	fi
+
+	# UBIFS 超块 node magic = 0x06101831，小端字节序为 31181006
+	fsmagic=$(rd_magic "$vol")
+	if [ "$fsmagic" != "31181006" ]; then
+		mkfs_rootfs_data "$vol" "$volsys"
+		ubi_log "after mkfs magic=$(rd_magic "$vol")"
+	fi
+
+	ubi_log "done vol=$vol"
+	return 0
+}
+
+boot_hook_add preinit_main ubi_rootfs_data
