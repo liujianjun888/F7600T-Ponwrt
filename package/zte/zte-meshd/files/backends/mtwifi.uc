@@ -402,6 +402,8 @@ export default {
 				uci.set('wireless', ap_sec, 'ifname', `${pfx}${vap_idx++}`);
 				uci.set('wireless', ap_sec, 'network', 'lan');
 				uci.set('wireless', ap_sec, 'mode', 'ap');
+				uci.set('wireless', ap_sec, 'max_inactivity', '36000');
+				uci.set('wireless', ap_sec, 'disassoc_low_ack', '0');
 				uci.set('wireless', ap_sec, 'mwds', '1');
 				uci.set('wireless', ap_sec, 'wds', '1');
 				if (profile.backhaul_mode != 'wired') {
@@ -448,6 +450,8 @@ export default {
 				uci.set('wireless', g_sec, 'ifname', `${pfx}${vap_idx++}`);
 				uci.set('wireless', g_sec, 'network', 'lan');
 				uci.set('wireless', g_sec, 'mode', 'ap');
+				uci.set('wireless', g_sec, 'max_inactivity', '36000');
+				uci.set('wireless', g_sec, 'disassoc_low_ack', '0');
 				uci.set('wireless', g_sec, 'isolate', '1');
 				uci.set('wireless', g_sec, 'noforward', '1');
 				uci.set('wireless', g_sec, 'ssid', utf8_truncate(profile.guest_ssid, 32));
@@ -466,6 +470,8 @@ export default {
 				uci.set('wireless', iot_sec, 'ifname', `${pfx}${vap_idx++}`);
 				uci.set('wireless', iot_sec, 'network', 'lan');
 				uci.set('wireless', iot_sec, 'mode', 'ap');
+				uci.set('wireless', iot_sec, 'max_inactivity', '36000');
+				uci.set('wireless', iot_sec, 'disassoc_low_ack', '0');
 				uci.set('wireless', iot_sec, 'ssid', utf8_truncate(profile.iot_ssid, 32));
 				uci.set('wireless', iot_sec, 'encryption', iot_enc);
 				if (iot_enc != 'none')
@@ -489,6 +495,8 @@ export default {
 					uci.set('wireless', e_sec, 'ifname', `${pfx}${vap_idx++}`);
 					uci.set('wireless', e_sec, 'network', 'lan');
 					uci.set('wireless', e_sec, 'mode', 'ap');
+					uci.set('wireless', e_sec, 'max_inactivity', '36000');
+					uci.set('wireless', e_sec, 'disassoc_low_ack', '0');
 					uci.set('wireless', e_sec, 'ssid', utf8_truncate(eb.ssid, 32));
 					uci.set('wireless', e_sec, 'hidden', eb.hidden ? '1' : '0');
 					uci.set('wireless', e_sec, 'isolate', eb.isolate ? '1' : '0');

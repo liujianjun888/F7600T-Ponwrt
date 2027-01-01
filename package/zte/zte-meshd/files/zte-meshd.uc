@@ -2080,6 +2080,8 @@ function apply_local_wireless(profile, node_ov, is_remote_push, skip_wifi_reload
 			uci.set('wireless', ap_sec, 'device', r.section);
 			uci.set('wireless', ap_sec, 'network', 'lan');
 			uci.set('wireless', ap_sec, 'mode', 'ap');
+			uci.set('wireless', ap_sec, 'max_inactivity', '36000');
+			uci.set('wireless', ap_sec, 'disassoc_low_ack', '0');
 			if (use_wifi7_mld)
 				uci.set('wireless', ap_sec, 'mld', 'zmesh_mld_main');
 			const want_split_bh_ap = ((state.role == 'controller' && profile.oem_direct_pair) ||
@@ -2145,6 +2147,8 @@ function apply_local_wireless(profile, node_ov, is_remote_push, skip_wifi_reload
 			uci.set('wireless', g_sec, 'device', r.section);
 			uci.set('wireless', g_sec, 'network', 'lan');
 			uci.set('wireless', g_sec, 'mode', 'ap');
+			uci.set('wireless', g_sec, 'max_inactivity', '36000');
+			uci.set('wireless', g_sec, 'disassoc_low_ack', '0');
 			uci.set('wireless', g_sec, 'isolate', '1');
 			uci.set('wireless', g_sec, 'ssid', utf8_truncate(profile.guest_ssid, 32));
 			uci.set('wireless', g_sec, 'encryption', length(profile.guest_key) >= 8 ? 'psk2' : 'none');
@@ -2161,6 +2165,8 @@ function apply_local_wireless(profile, node_ov, is_remote_push, skip_wifi_reload
 			uci.set('wireless', iot_sec, 'device', r.section);
 			uci.set('wireless', iot_sec, 'network', 'lan');
 			uci.set('wireless', iot_sec, 'mode', 'ap');
+			uci.set('wireless', iot_sec, 'max_inactivity', '36000');
+			uci.set('wireless', iot_sec, 'disassoc_low_ack', '0');
 			uci.set('wireless', iot_sec, 'ssid', utf8_truncate(profile.iot_ssid, 32));
 			uci.set('wireless', iot_sec, 'encryption', has_ik ? 'psk2' : 'none');
 			if (has_ik)
@@ -2184,6 +2190,8 @@ function apply_local_wireless(profile, node_ov, is_remote_push, skip_wifi_reload
 				uci.set('wireless', e_sec, 'device', r.section);
 				uci.set('wireless', e_sec, 'network', 'lan');
 				uci.set('wireless', e_sec, 'mode', 'ap');
+				uci.set('wireless', e_sec, 'max_inactivity', '36000');
+				uci.set('wireless', e_sec, 'disassoc_low_ack', '0');
 				uci.set('wireless', e_sec, 'ssid', utf8_truncate(eb.ssid, 32));
 				uci.set('wireless', e_sec, 'hidden', eb.hidden ? '1' : '0');
 				uci.set('wireless', e_sec, 'isolate', eb.isolate ? '1' : '0');
