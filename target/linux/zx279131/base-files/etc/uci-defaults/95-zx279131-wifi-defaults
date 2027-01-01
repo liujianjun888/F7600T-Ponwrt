@@ -1,16 +1,31 @@
 #!/bin/sh
-# 出厂默认关闭“低 Ack 应答时断开终端”（hostapd disassoc_low_ack=0）。
-# hostapd 默认为 1（有效），这里对所有无线接口写死为 0（无效），
-# 覆盖保留下来的旧配置；新配置在 etc/config/wireless 种子里同样带 0。
+# 出厂 Wi-Fi 稳定性默认值（板级兜底）。
+#
+# 1) disassoc_low_ack=0
+#    hostapd 默认 1（有效）。手机锁屏/弱信号时驱动上报低 ACK，AP 会主动
+#    disassoc 终端（reason=34），表现为“连上几分钟就掉”。
+#
+# 2) max_inactivity=36000
+#    不写这一项就等于用 hostapd 内置默认：src/ap/sta_info.h 里
+#    #define AP_MAX_INACTIVITY (5 * 60)，即 300 秒。手机息屏进 Wi-Fi
+#    power save 后不应答 hostapd 的 null-data 探测（skip_inactivity_poll=0），
+#    300 秒到点即 deauth（reason=4），这是“每 5 分钟掉一次”的直接原因。
+#
+# 注意：config_foreach 传给函数的是**段名**（如 default_radio0），
+# uci 完整路径必须写成 wireless.$1.<option>；少写 wireless. 前缀会静默失败
+# （-q 把错误吞掉），本脚本上一版就是踩了这个坑，实际什么都没写。
 
 . /lib/functions.sh
 
-wifi_set_low_ack_off() {
-	uci -q set "$1.disassoc_low_ack=0"
+WIFI_MAX_INACTIVITY=36000
+
+wifi_apply_sta_stability() {
+	uci -q set "wireless.$1.disassoc_low_ack=0"
+	uci -q set "wireless.$1.max_inactivity=$WIFI_MAX_INACTIVITY"
 }
 
 config_load wireless
-config_foreach wifi_set_low_ack_off wifi-iface
+config_foreach wifi_apply_sta_stability wifi-iface
 uci -q commit wireless
 
 exit 0
