@@ -3,9 +3,18 @@
 . /lib/functions.sh
 . /lib/functions/uci-defaults.sh
 . /lib/functions/system.sh
+[ -f /lib/functions/zx-factory-cal.sh ] && . /lib/functions/zx-factory-cal.sh
 
 zte_paramtag_read_mac() {
 	local mtd_idx mnt mac
+
+	# 首选公共库：它按 TAGH 魔数搜索标签块，并带裸 mtd 兜底
+	if command -v zx_cal_read_mac >/dev/null 2>&1; then
+		mac=$(zx_cal_read_mac 2>/dev/null)
+		mac=$(macaddr_canonicalize "$mac")
+		[ -n "$mac" ] && echo "$mac" && return 0
+	fi
+
 	mtd_idx=$(find_mtd_index "parameter-tags")
 	[ -n "$mtd_idx" ] || mtd_idx=$(find_mtd_index "parameter_tags")
 	[ -n "$mtd_idx" ] || return 1
@@ -64,7 +73,10 @@ zte,f7600t)
 	ucidef_set_interface "wan" protocol "none" ifname "pon0"
 	lan_mac=$(zte_paramtag_read_mac)
 	if [ -n "$lan_mac" ]; then
+		# LAN 用原厂 MAC，WAN(=PON) 用 MAC+1；WiFi 两个频段由 11-mt76-caldata 回填 MAC+2 / +3
+		ucidef_set_label_macaddr "$lan_mac"
 		ucidef_set_interface_macaddr "lan" "$lan_mac"
+		ucidef_set_interface_macaddr "wan" "$(macaddr_add "$lan_mac" 1)"
 	fi
 	;;
 esac

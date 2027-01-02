@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# 把原厂 parameter_tags 里的东西搬到当前固件（每次启动执行，幂等）：
+#   1. bob_GN28L9x_gpon.bin  -> /lib/firmware/zte/   （PON BOSA 校准）
+#   2. paramtag 8108/8008    -> /tmp/sysinfo/gpon_sn （GPON 序列号）
+#   3. paramtag 0001         -> /tmp/sysinfo/lan_mac + MT7916 eeprom MAC 字段
+#
+# parameter_tags(mtd3) 全程只读挂载，不改动原厂数据。
+
+zx279131_caldata_init() {
+	local compat
+
+	[ -f /lib/functions/zx-factory-cal.sh ] || return 0
+	. /lib/functions/zx-factory-cal.sh
+	[ -f /lib/functions/system.sh ] && . /lib/functions/system.sh
+
+	compat=$(tr -d '\0' < /proc/device-tree/compatible 2>/dev/null)
+	case "$compat" in
+	*zte,f7600t*|*zte,f7610m0*|*zte,f7610u*) ;;
+	*) return 0 ;;
+	esac
+
+	zx_cal_import_all
+	return 0
+}
+
+boot_hook_add initramfs zx279131_caldata_init
+boot_hook_add preinit_main zx279131_caldata_init

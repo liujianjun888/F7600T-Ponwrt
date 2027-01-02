@@ -503,6 +503,23 @@ function read_pp() {
 	return pp;
 }
 
+/* 原厂校准：read = 只读检查，apply = 导入 BOB 校准 / GPON SN / MAC */
+function run_factory_cal(action) {
+	if (action != 'read' && action != 'apply')
+		return { ok: false, output: 'unsupported action' };
+
+	let proc = popen('/usr/sbin/zx-factory-cal ' + action + ' 2>&1', 'r');
+
+	if (!proc)
+		return { ok: false, output: 'cannot run /usr/sbin/zx-factory-cal' };
+
+	let out = proc.read('all');
+
+	proc.close();
+
+	return { ok: true, action: action, output: trim(out || '') };
+}
+
 const methods = {
 	status: {
 		call: function() {
@@ -514,6 +531,16 @@ const methods = {
 				ports: read_ports(),
 				pp: read_pp()
 			};
+		}
+	},
+	factory_cal: {
+		call: function(request) {
+			let action = null;
+
+			if (request && request.args)
+				action = request.args.action;
+
+			return run_factory_cal(action);
 		}
 	}
 };

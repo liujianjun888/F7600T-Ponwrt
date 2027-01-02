@@ -1,0 +1,17 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# 开机补位：如果 UCI 里还没有 LAN/WAN MAC（比如从旧固件升级上来、overlay 里保留着
+# 随机 MAC 时代生成的配置），就用原厂 paramtag 里的 MAC 补上，并按 LAN MAC 回填
+# MT7916 eeprom 的两个频段 MAC 字段。UCI 已有值时不动。
+
+START=19
+
+boot() {
+	[ -x /usr/sbin/zx-factory-cal ] || return 0
+	/usr/sbin/zx-factory-cal apply-mac >/dev/null 2>&1
+}
+
+start() {
+	boot
+}

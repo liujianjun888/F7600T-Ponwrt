@@ -12,6 +12,13 @@ var callHwStatus = rpc.declare({
 	expect: {}
 });
 
+var callFactoryCal = rpc.declare({
+	object: 'luci.zx279131-hw',
+	method: 'factory_cal',
+	params: [ 'action' ],
+	expect: {}
+});
+
 function formatBytes(bytes) {
 	var v = Number(bytes) || 0;
 	var units = [ 'B', 'KiB', 'MiB', 'GiB', 'TiB' ];
@@ -630,6 +637,45 @@ function renderPortsAndPpSection(data, prev, dtSec, detailsOpen) {
 	]);
 }
 
+function renderFactoryCalSection() {
+	var out = E('pre', {
+		'class': 'zx-hw-mono',
+		'style': 'white-space:pre-wrap;margin:0'
+	}, '尚未读取。点「读取原厂校准」查看 parameter_tags / wlan 分区里的原厂数据。');
+
+	var run = function(action) {
+		out.textContent = (action === 'apply') ? '正在导入…' : '正在读取…';
+
+		return callFactoryCal(action).then(function(res) {
+			out.textContent = (res && res.output) ? res.output : '没有输出';
+		}).catch(function(err) {
+			out.textContent = String(err);
+		});
+	};
+
+	return E('section', { 'class': 'zx-hw-panel' }, [
+		E('div', { 'class': 'zx-hw-panel-head' }, [
+			E('h3', {}, '原厂校准（PON 校准数据 / GPON SN / MAC）'),
+			E('span', { 'class': 'zx-hw-muted zx-hw-mono' }, 'parameter_tags (mtd3) · wlan (mtd4)')
+		]),
+		E('div', { 'class': 'zx-hw-panel-body' }, [
+			E('div', { 'style': 'display:flex;gap:8px;margin-bottom:10px' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'zx-hw-btn zx-hw-btn-primary',
+					'click': function() { run('read'); }
+				}, '读取原厂校准'),
+				E('button', {
+					'type': 'button',
+					'class': 'zx-hw-btn',
+					'click': function() { run('apply'); }
+				}, '导入并应用（MAC 需重启生效）')
+			]),
+			out
+		])
+	]);
+}
+
 return view.extend({
 	load: function() {
 		return callHwStatus();
@@ -731,7 +777,8 @@ return view.extend({
 				]),
 				E('div', { 'class': 'zx-hw-controls' }, [ pollBtn, refreshBtn ])
 			]),
-			contentBox
+			contentBox,
+			renderFactoryCalSection()
 		]);
 	},
 

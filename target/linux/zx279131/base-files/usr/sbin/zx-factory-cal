@@ -1,0 +1,208 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# zx-factory-cal —— ZX279131（F7600T/F7610M0/F7610U）原厂校准读取/导入
+#
+#   zx-factory-cal read    只读检查：原厂分区里有什么、能解析出哪些值（不改任何东西）
+#   zx-factory-cal apply   真正导入：BOB 校准 -> /lib/firmware/zte、
+#                          GPON SN -> /tmp/sysinfo/gpon_sn、
+#                          MAC -> /etc/config/network(lan/wan) + MT7916 eeprom(0x4/0xa)
+#
+# apply 之后 MAC 要重启才生效：mt7915e 只在模块加载时读一次 eeprom。
+
+. /lib/functions.sh
+. /lib/functions/zx-factory-cal.sh
+. /lib/functions/system.sh
+
+OUT_JSON=0
+ACTION="read"
+
+for arg in "$@"; do
+	case "$arg" in
+	read|status|apply|apply-mac) ACTION="$arg" ;;
+	-j|--json) OUT_JSON=1 ;;
+	-h|--help)
+		echo "usage: zx-factory-cal [read|apply|apply-mac] [-j]"
+		exit 0
+		;;
+	esac
+done
+
+hexcat_mac() {
+	local h
+
+	h=$(dd if="$ZX_CAL_EE" bs=1 skip="$1" count=6 2>/dev/null | \
+		od -An -tx1 2>/dev/null | tr -d ' \n')
+	[ "${#h}" = "12" ] || return 0
+	echo "$h" | sed 's/\(..\)\(..\)\(..\)\(..\)\(..\)\(..\)/\1:\2:\3:\4:\5:\6/'
+}
+
+eeprom_state() {
+	if [ -s "$ZX_CAL_EE" ]; then
+		echo "present"
+	elif [ -s "$ZX_CAL_EE_BUNDLE" ]; then
+		echo "bundle-only"
+	else
+		echo "absent"
+	fi
+}
+
+bob_list() {
+	local f t out=""
+
+	if zx_cal_mount_ptag; then
+		for f in "$ZX_CAL_PTAG"/bob_*.bin "$ZX_CAL_PTAG"/*_gpon.bin "$ZX_CAL_PTAG"/*gpon*.bin; do
+			[ -s "$f" ] || continue
+			t=$(stat -c %s "$f" 2>/dev/null)
+			out="$out $(basename "$f"):${t:-?}B"
+		done
+	fi
+	zx_cal_umount_ptag
+	echo $(printf '%s\n' $out | awk '!seen[$0]++')
+}
+
+do_read() {
+	local ptag_idx lan_mac sn wan_mac wifi5 wifi2 ee_state ee_mac ee_mac2 uci_lan uci_wan bob
+
+	ptag_idx=$(zx_cal_mtd_index)
+	lan_mac=$(zx_cal_read_mac)
+	sn=$(zx_cal_read_gpon_sn)
+	bob=$(bob_list)
+	ee_state=$(eeprom_state)
+	ee_mac=""
+	ee_mac2=""
+	[ -s "$ZX_CAL_EE" ] && ee_mac=$(hexcat_mac 4)
+	[ -s "$ZX_CAL_EE" ] && ee_mac2=$(hexcat_mac 10)
+	uci_lan=$(uci -q get network.lan.macaddr)
+	uci_wan=$(uci -q get network.wan.macaddr)
+	wan_mac=""
+	wifi5=""
+	wifi2=""
+	if [ -n "$lan_mac" ]; then
+		wan_mac=$(macaddr_add "$lan_mac" 1)
+		wifi5=$(macaddr_add "$lan_mac" 2)
+		wifi2=$(macaddr_add "$lan_mac" 3)
+	fi
+
+	zx_cal_umount_ptag
+
+	if [ "$OUT_JSON" = "1" ]; then
+		printf '{"paramtag_mtd":"%s","gpon_sn":"%s","lan_mac":"%s","wan_mac":"%s","wifi5g_mac":"%s","wifi2g_mac":"%s","eeprom":"%s","eeprom_5g_mac":"%s","eeprom_2g_mac":"%s","uci_lan_mac":"%s","uci_wan_mac":"%s","ptag_files":"%s"}\n' \
+			"${ptag_idx:-none}" "$sn" "$lan_mac" "$wan_mac" "$wifi5" "$wifi2" \
+			"$ee_state" "$ee_mac" "$ee_mac2" "$uci_lan" "$uci_wan" "$bob"
+		return 0
+	fi
+
+	echo "原厂校准检查（只读，不改任何东西）"
+	echo "  parameter_tags(mtd)  : ${ptag_idx:-未找到}"
+	echo "  PON 校准文件         : ${bob:-未找到}"
+	echo "  GPON SN              : ${sn:-未解析到}"
+	echo "  LAN MAC              : ${lan_mac:-未解析到}"
+	[ -n "$wan_mac" ] && echo "  WAN MAC (=+1)        : $wan_mac"
+	[ -n "$wifi5" ] && echo "  WiFi 5G MAC (=+2)    : $wifi5"
+	[ -n "$wifi2" ] && echo "  WiFi 2G MAC (=+3)    : $wifi2"
+	echo "  eeprom 文件          : $ee_state"
+	echo "  eeprom 0x04 里的 MAC : ${ee_mac:-全 00}"
+	echo "  eeprom 0x0a 里的 MAC : ${ee_mac2:-全 00}"
+	echo "  UCI lan.macaddr      : ${uci_lan:-未设置}"
+	echo "  UCI wan.macaddr      : ${uci_wan:-未设置}"
+
+	if [ -z "$lan_mac" ]; then
+		echo
+		echo "!! 没从 paramtag 解析出 MAC：原厂标签布局可能与本脚本假设不同。"
+		echo "   请把下面这条命令的输出贴回来，好对齐标签格式："
+		echo "   mkdir -p /tmp/pt && mount -t jffs2 -o ro /dev/mtdblock${ptag_idx:-3} /tmp/pt 2>/dev/null; ls -l /tmp/pt; hexdump -C /tmp/pt/paramtag | head -20"
+	fi
+
+	return 0
+}
+
+do_apply() {
+	local lan_mac sn wan_mac changed=0
+
+	lan_mac=$(zx_cal_read_mac)
+	sn=$(zx_cal_read_gpon_sn)
+
+	if zx_cal_import_bob; then
+		echo "ok: PON 校准已导入 /lib/firmware/zte/"
+	else
+		echo "warn: parameter_tags 里没找到 bob_*gpon*.bin（或已导入过）"
+	fi
+
+	if [ -n "$sn" ]; then
+		mkdir -p /tmp/sysinfo
+		printf '%s\n' "$sn" > /tmp/sysinfo/gpon_sn
+		echo "ok: GPON SN = $sn"
+	else
+		echo "warn: 未解析到 GPON SN"
+	fi
+
+	zx_cal_umount_ptag
+
+	if [ -z "$lan_mac" ]; then
+		echo "err: 未解析到原厂 MAC，MAC 相关步骤跳过"
+		return 1
+	fi
+
+	wan_mac=$(macaddr_add "$lan_mac" 1)
+	mkdir -p /tmp/sysinfo
+	printf '%s\n' "$lan_mac" > /tmp/sysinfo/lan_mac
+
+	if [ "$(uci -q get network.lan.macaddr)" != "$lan_mac" ]; then
+		uci -q set network.lan.macaddr="$lan_mac"
+		changed=1
+	fi
+	if [ -n "$wan_mac" ] && [ "$(uci -q get network.wan.macaddr)" != "$wan_mac" ]; then
+		uci -q set network.wan.macaddr="$wan_mac"
+		changed=1
+	fi
+	if [ "$changed" = "1" ]; then
+		uci -q commit network
+		echo "ok: network.lan.macaddr=$lan_mac  network.wan.macaddr=$wan_mac"
+	else
+		echo "ok: UCI 里的 MAC 已经是原厂值"
+	fi
+
+	if zx_cal_patch_eeprom "$lan_mac"; then
+		echo "ok: MT7916 eeprom 已回写 5G=$(macaddr_add "$lan_mac" 2) 2G=$(macaddr_add "$lan_mac" 3)"
+		echo "     （重启后生效：mt7915e 只在模块加载时读一次 eeprom）"
+	else
+		echo "warn: eeprom 回写失败（$ZX_CAL_EE 不可写？）"
+	fi
+
+	return 0
+}
+
+# 只补 MAC：开机时用，UCI 里已经有值就不动（尊重用户手改）
+do_apply_mac() {
+	local lan_mac wan_mac changed=0
+
+	lan_mac=$(zx_cal_read_mac)
+	zx_cal_umount_ptag
+	[ -n "$lan_mac" ] || return 0
+
+	mkdir -p /tmp/sysinfo
+	printf '%s\n' "$lan_mac" > /tmp/sysinfo/lan_mac
+
+	if [ -z "$(uci -q get network.lan.macaddr)" ]; then
+		uci -q set network.lan.macaddr="$lan_mac"
+		changed=1
+	fi
+	wan_mac=$(macaddr_add "$lan_mac" 1)
+	if [ -n "$wan_mac" ] && [ -z "$(uci -q get network.wan.macaddr)" ]; then
+		uci -q set network.wan.macaddr="$wan_mac"
+		changed=1
+	fi
+	[ "$changed" = "1" ] && uci -q commit network
+
+	# eeprom 里的 MAC 字段（重启后 mt7915e 加载时才读）
+	zx_cal_patch_eeprom "$lan_mac" >/dev/null 2>&1
+
+	return 0
+}
+
+case "$ACTION" in
+apply) do_apply ;;
+apply-mac) do_apply_mac ;;
+*) do_read ;;
+esac

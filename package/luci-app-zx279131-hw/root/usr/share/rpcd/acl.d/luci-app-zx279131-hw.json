@@ -3,7 +3,12 @@
 		"description": "Grant ubus access to ZX279131 Hardware Status",
 		"read": {
 			"ubus": {
-				"luci.zx279131-hw": [ "status" ]
+				"luci.zx279131-hw": [ "status", "factory_cal" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.zx279131-hw": [ "factory_cal" ]
 			}
 		}
 	}
